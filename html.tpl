@@ -51,6 +51,44 @@
         display: none;
       }
       a.toggle-more-links { cursor: pointer; }
+      .summary {
+        margin: 1.5em auto 2em;
+        max-width: 720px;
+      }
+      .summary th {
+        text-align: left;
+        width: 60%;
+      }
+      .summary td {
+        text-align: right;
+        font-weight: bold;
+      }
+      .summary .severity-count {
+        text-align: center;
+        font-weight: bold;
+        color: #fafafa;
+        min-width: 3em;
+      }
+      .status-CLEAN .status {
+        background-color: #2e7d32;
+        color: #fafafa;
+        text-align: center;
+        font-weight: bold;
+      }
+      .status-CLEAN { background-color: #2e7d3230; }
+      .section-title {
+        text-align: center;
+        margin: 2em 0 0.5em;
+      }
+      .vuln-count {
+        text-align: center;
+      }
+      .pkg-path {
+        white-space: normal;
+        word-break: break-all;
+        max-width: 40em;
+        font-weight: normal;
+      }
     </style>
     <title>{{- escapeXML ( index . 0 ).Target }} - Trivy Report - {{ now }} </title>
     <script>
@@ -83,6 +121,111 @@
   </head>
   <body>
     <h1>{{- escapeXML ( index . 0 ).Target }} - Trivy Report - {{ now }}</h1>
+    {{- $totalPkgs := 0 }}
+    {{- $affectedPkgs := 0 }}
+    {{- $totalVulns := 0 }}
+    {{- $critical := 0 }}
+    {{- $high := 0 }}
+    {{- $medium := 0 }}
+    {{- $low := 0 }}
+    {{- $unknown := 0 }}
+    {{- range . }}
+      {{- $vulns := .Vulnerabilities }}
+      {{- $totalPkgs = add $totalPkgs (len .Packages) }}
+      {{- range .Packages }}
+        {{- $pkgID := .ID }}
+        {{- $hasVuln := false }}
+        {{- range $vulns }}
+          {{- if eq .PkgID $pkgID }}{{- $hasVuln = true }}{{- end }}
+        {{- end }}
+        {{- if $hasVuln }}{{- $affectedPkgs = add $affectedPkgs 1 }}{{- end }}
+      {{- end }}
+      {{- range .Vulnerabilities }}
+        {{- $totalVulns = add $totalVulns 1 }}
+        {{- if eq .Vulnerability.Severity "CRITICAL" }}{{- $critical = add $critical 1 }}{{- end }}
+        {{- if eq .Vulnerability.Severity "HIGH" }}{{- $high = add $high 1 }}{{- end }}
+        {{- if eq .Vulnerability.Severity "MEDIUM" }}{{- $medium = add $medium 1 }}{{- end }}
+        {{- if eq .Vulnerability.Severity "LOW" }}{{- $low = add $low 1 }}{{- end }}
+        {{- if eq .Vulnerability.Severity "UNKNOWN" }}{{- $unknown = add $unknown 1 }}{{- end }}
+      {{- end }}
+    {{- end }}
+    <table class="summary">
+      <tr class="group-header"><th colspan="2">Summary</th></tr>
+      <tr><th>Components Scanned</th><td>{{ $totalPkgs }}</td></tr>
+      <tr><th>Components Affected</th><td>{{ $affectedPkgs }}</td></tr>
+      <tr><th>Components Clean</th><td>{{ sub $totalPkgs $affectedPkgs }}</td></tr>
+      <tr><th>Total Vulnerabilities</th><td>{{ $totalVulns }}</td></tr>
+      <tr class="sub-header"><th colspan="2">Vulnerabilities by Severity</th></tr>
+      <tr class="severity-CRITICAL"><th>CRITICAL</th><td class="severity-count">{{ $critical }}</td></tr>
+      <tr class="severity-HIGH"><th>HIGH</th><td class="severity-count">{{ $high }}</td></tr>
+      <tr class="severity-MEDIUM"><th>MEDIUM</th><td class="severity-count">{{ $medium }}</td></tr>
+      <tr class="severity-LOW"><th>LOW</th><td class="severity-count">{{ $low }}</td></tr>
+      <tr class="severity-UNKNOWN"><th>UNKNOWN</th><td class="severity-count">{{ $unknown }}</td></tr>
+    </table>
+    <h2 class="section-title">Component Details</h2>
+    <table>
+    {{- range . }}
+      {{- $vulns := .Vulnerabilities }}
+      {{- $target := .Target }}
+      {{- $class := .Class | toString }}
+      <tr class="group-header"><th colspan="6">{{ .Type | toString | escapeXML }}</th></tr>
+      {{- if (eq (len .Packages) 0) }}
+      <tr><th colspan="6">No Components found</th></tr>
+      {{- else }}
+      <tr class="sub-header">
+        <th>Package</th>
+        <th>Version</th>
+        <th>Arch</th>
+        <th>Path</th>
+        <th>Status</th>
+        <th>Vulnerabilities</th>
+      </tr>
+        {{- range .Packages }}
+          {{- $pkgID := .ID }}
+          {{- $n := 0 }}
+          {{- $crit := 0 }}
+          {{- $high := 0 }}
+          {{- $med := 0 }}
+          {{- $low := 0 }}
+          {{- $unk := 0 }}
+          {{- range $vulns }}
+            {{- if eq .PkgID $pkgID }}
+              {{- $n = add $n 1 }}
+              {{- if eq .Vulnerability.Severity "CRITICAL" }}{{- $crit = add $crit 1 }}{{- end }}
+              {{- if eq .Vulnerability.Severity "HIGH" }}{{- $high = add $high 1 }}{{- end }}
+              {{- if eq .Vulnerability.Severity "MEDIUM" }}{{- $med = add $med 1 }}{{- end }}
+              {{- if eq .Vulnerability.Severity "LOW" }}{{- $low = add $low 1 }}{{- end }}
+              {{- if eq .Vulnerability.Severity "UNKNOWN" }}{{- $unk = add $unk 1 }}{{- end }}
+            {{- end }}
+          {{- end }}
+          {{- $status := "CLEAN" }}
+          {{- if gt $crit 0 }}{{- $status = "CRITICAL" }}
+          {{- else if gt $high 0 }}{{- $status = "HIGH" }}
+          {{- else if gt $med 0 }}{{- $status = "MEDIUM" }}
+          {{- else if gt $low 0 }}{{- $status = "LOW" }}
+          {{- else if gt $unk 0 }}{{- $status = "UNKNOWN" }}
+          {{- end }}
+          {{- $path := .FilePath }}
+          {{- if and (eq $path "") (eq $class "lang-pkgs") }}
+            {{- $path = $target }}
+          {{- end }}
+      {{- if eq $status "CLEAN" }}
+      <tr class="status-CLEAN">
+      {{- else }}
+      <tr class="severity-{{ $status }}">
+      {{- end }}
+        <td class="pkg-name">{{ escapeXML .Name }}</td>
+        <td class="pkg-version">{{ escapeXML .Version }}</td>
+        <td>{{ escapeXML .Arch }}</td>
+        <td class="pkg-path">{{ escapeXML $path }}</td>
+        <td class="severity status">{{ $status }}</td>
+        <td class="vuln-count">{{ $n }}</td>
+      </tr>
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    </table>
+    <h2 class="section-title">Vulnerability Details</h2>
     <table>
     {{- range . }}
       <tr class="group-header"><th colspan="6">{{ .Type | toString | escapeXML }}</th></tr>
